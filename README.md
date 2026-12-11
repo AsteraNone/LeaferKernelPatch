@@ -26,7 +26,7 @@ code and without recompiling the kernel.
 
 > Using Android and want a ready-to-use root solution? [APatch](https://github.com/bmax121/APatch) is the usual choice.
 > Want KPM support on **Magisk / KernelSU / KernelSU-Next** without switching to APatch?
-> Use [**Leafer KP Standalone**](https://github.com/YOUR_GITHUB_USERNAME/LeaferKP-Standalone) — it ships these binaries.
+> Use [**Leafer KP Standalone**](https://github.com/AsteraNone/LeaferKP-Standalone) — it ships these binaries.
 
 ## Components
 
