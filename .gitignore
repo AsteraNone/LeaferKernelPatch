@@ -1,0 +1,15 @@
+.vscode/*
+.history/
+.claude
+**/.DS_Store
+
+build
+test
+script
+
+# build outputs (produced by scripts/build-zig.sh / CI)
+/out/
+/kernel/kpimg
+/kernel/kpimg.elf
+*.o
+*.d

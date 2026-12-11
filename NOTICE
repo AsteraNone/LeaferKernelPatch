@@ -1,0 +1,26 @@
+Leafer KernelPatch (LeaferKP)
+Copyright (C) 2026 Leafer contributors
+
+This project is a fork and derivative work. It contains, and is based on, the following software:
+
+1. KernelPatch
+   Copyright (C) 2023 bmax121. All Rights Reserved.
+   https://github.com/bmax121/KernelPatch
+   License: GNU General Public License v2 (SPDX: GPL-2.0-or-later as stated in the individual source files)
+
+2. KPatch-Next (KernelPatch 0.14 port)
+   Copyright (C) KernelSU-Next / rifsxd and contributors
+   https://github.com/KernelSU-Next/KPatch-Next
+   License: GNU General Public License v2
+
+3. Third-party code kept under its own license (see the headers inside each folder):
+   - tools/lib/*   bearssl, bz2, lz4, sha, xz, zstd
+   - kernel/base/tlsf.c        (Matthew Conte, tlsf)
+   - kernel/base/puff/*        (Mark Adler, puff)
+   - ideas/code from vmlinux-to-elf (marin-m) and android-inline-hook (ByteDance)
+
+Modifications by Leafer contributors (2026) are limited to branding (project name, banner, CLI help text,
+boot-log prefixes, documentation, build/release automation) and are released under the same license as the
+file they modify (GPL-2.0-or-later). All original copyright notices and license headers are preserved.
+
+"Leafer", the Leafer logos and the Leafer wordmark are NOT licensed under the GPL; see BRANDING.md.

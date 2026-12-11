@@ -1,0 +1,298 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * Copyright (C) 2023 bmax121. All Rights Reserved.
+ *
+ * Leafer KernelPatch flavour (inherited from KPatch-Next): supercall is root-only (no superkey), KPM + kstorage only.
+ */
+
+#include <ktypes.h>
+#include <uapi/scdefs.h>
+#include <hook.h>
+#include <common.h>
+#include <log.h>
+#include <predata.h>
+#include <pgtable.h>
+#include <linux/syscall.h>
+#include <uapi/asm-generic/errno.h>
+#include <linux/uaccess.h>
+#include <linux/cred.h>
+#include <asm/current.h>
+#include <linux/string.h>
+#include <linux/pid.h>
+#include <linux/sched.h>
+#include <linux/security.h>
+#include <syscall.h>
+#include <accctl.h>
+#include <module.h>
+#include <kputils.h>
+#include <linux/err.h>
+#include <linux/slab.h>
+#include <linux/random.h>
+#include <kpextension.h>
+#include <kstorage.h>
+#include <rehook.h>
+
+#define KP_GFP_KERNEL 0xcc0u /* __GFP_RECLAIM | __GFP_IO | __GFP_FS */
+
+#include <linux/umh.h>
+
+static long call_bootlog()
+{
+    print_bootlog();
+    return 0;
+}
+
+static long call_panic()
+{
+    unsigned long panic_addr = kallsyms_lookup_name("panic");
+    ((void (*)(const char *fmt, ...))panic_addr)("!!!! kernel_patch panic !!!!");
+    return 0;
+}
+
+static long call_klog(const char __user *arg1)
+{
+    char *buf = kmalloc(1024, KP_GFP_KERNEL);
+    if (!buf) return -ENOMEM;
+    long len = compat_strncpy_from_user(buf, arg1, 1024);
+    if (len <= 0) {
+        kfree(buf);
+        return -EINVAL;
+    }
+    buf[1023] = '\0';
+    logki("user log: %s", buf);
+    kfree(buf);
+    return 0;
+}
+
+static long call_buildtime(char __user *out_buildtime, int u_len)
+{
+    const char *buildtime = get_build_time();
+    int len = strlen(buildtime);
+    if (len >= u_len) return -ENOMEM;
+    int rc = compat_copy_to_user(out_buildtime, buildtime, len + 1);
+    return rc;
+}
+
+static long call_kpm_load(const char __user *arg1, const char *__user arg2, void *__user reserved)
+{
+    char *path = kmalloc(1024, KP_GFP_KERNEL);
+    char *args = kmalloc(KPM_ARGS_LEN, KP_GFP_KERNEL);
+    if (!path || !args) {
+        kfree(path);
+        kfree(args);
+        return -ENOMEM;
+    }
+    long pathlen = compat_strncpy_from_user(path, arg1, 1024);
+    if (pathlen <= 0) {
+        kfree(path);
+        kfree(args);
+        return -EINVAL;
+    }
+    long arglen = compat_strncpy_from_user(args, arg2, KPM_ARGS_LEN);
+    long rc = load_module_path(path, arglen <= 0 ? 0 : args, reserved);
+    kfree(path);
+    kfree(args);
+    return rc;
+}
+
+static long call_kpm_control(const char __user *arg1, const char *__user arg2, void *__user out_msg, int outlen)
+{
+    char name[KPM_NAME_LEN];
+    char *args = kmalloc(KPM_ARGS_LEN, KP_GFP_KERNEL);
+    if (!args) return -ENOMEM;
+    long namelen = compat_strncpy_from_user(name, arg1, sizeof(name));
+    if (namelen <= 0) {
+        kfree(args);
+        return -EINVAL;
+    }
+    long arglen = compat_strncpy_from_user(args, arg2, KPM_ARGS_LEN);
+    long rc = module_control0(name, arglen <= 0 ? 0 : args, out_msg, outlen);
+    kfree(args);
+    return rc;
+}
+
+static long call_kpm_unload(const char *__user arg1, void *__user reserved)
+{
+    char name[KPM_NAME_LEN];
+    long len = compat_strncpy_from_user(name, arg1, sizeof(name));
+    if (len <= 0) return -EINVAL;
+    return unload_module(name, reserved);
+}
+
+static long call_kpm_nums()
+{
+    return get_module_nums();
+}
+
+static long call_kpm_list(char *__user names, int len)
+{
+    if (len <= 0) return -EINVAL;
+    char *buf = kmalloc(4096, KP_GFP_KERNEL);
+    if (!buf) return -ENOMEM;
+    buf[0] = '\0';
+    int sz = list_modules(buf, 4096);
+    if (sz < 0) {
+        kfree(buf);
+        return sz;
+    }
+    if (sz > len) {
+        kfree(buf);
+        return -ENOBUFS;
+    }
+    int copy_len = sz > 0 ? sz : 1;
+    int rc = compat_copy_to_user(names, buf, copy_len);
+    kfree(buf);
+    return rc == copy_len ? sz : -EFAULT;
+}
+
+static long call_kpm_info(const char *__user uname, char *__user out_info, int out_len)
+{
+    if (out_len <= 0) return -EINVAL;
+    char name[64];
+    char *buf = kmalloc(2048, KP_GFP_KERNEL);
+    if (!buf) return -ENOMEM;
+    int len = compat_strncpy_from_user(name, uname, sizeof(name));
+    if (len <= 0) {
+        kfree(buf);
+        return -EINVAL;
+    }
+    int sz = get_module_info(name, buf, 2048);
+    if (sz < 0) {
+        kfree(buf);
+        return sz;
+    }
+    if (sz > 2048) sz = 2048;
+    if (sz > out_len) {
+        kfree(buf);
+        return -ENOBUFS;
+    }
+    sz = compat_copy_to_user(out_info, buf, sz);
+    kfree(buf);
+    return sz;
+}
+
+static long call_kstorage_read(int gid, long did, void *out_data, int offset, int dlen)
+{
+    return read_kstorage(gid, did, out_data, offset, dlen, true);
+}
+
+static long call_kstorage_write(int gid, long did, void *data, int offset, int dlen)
+{
+    return write_kstorage(gid, did, data, offset, dlen, true);
+}
+
+static long call_list_kstorage_ids(int gid, long *ids, int ids_len)
+{
+    return list_kstorage_ids(gid, ids, ids_len, false);
+}
+
+static long call_kstorage_remove(int gid, long did)
+{
+    return remove_kstorage(gid, did);
+}
+
+static long supercall(long cmd, long arg1, long arg2, long arg3, long arg4)
+{
+    switch (cmd) {
+    case SUPERCALL_HELLO:
+        logki(SUPERCALL_HELLO_ECHO "\n");
+        return SUPERCALL_HELLO_MAGIC;
+    case SUPERCALL_KLOG:
+        return call_klog((const char *__user)arg1);
+    case SUPERCALL_KERNELPATCH_VER:
+        return kpver;
+    case SUPERCALL_KERNEL_VER:
+        return kver;
+    case SUPERCALL_BUILD_TIME:
+        return call_buildtime((char *__user)arg1, (int)arg2);
+    default:
+        break;
+    }
+
+    switch (cmd) {
+    case SUPERCALL_KSTORAGE_READ:
+        return call_kstorage_read((int)arg1, (long)arg2, (void *)arg3, (int)((long)arg4 >> 32), (long)arg4 << 32 >> 32);
+    case SUPERCALL_KSTORAGE_WRITE:
+        return call_kstorage_write((int)arg1, (long)arg2, (void *)arg3, (int)((long)arg4 >> 32),
+                                   (long)arg4 << 32 >> 32);
+    case SUPERCALL_KSTORAGE_LIST_IDS:
+        return call_list_kstorage_ids((int)arg1, (long *)arg2, (int)arg3);
+    case SUPERCALL_KSTORAGE_REMOVE:
+        return call_kstorage_remove((int)arg1, (long)arg2);
+    default:
+        break;
+    }
+
+    switch (cmd) {
+    case SUPERCALL_BOOTLOG:
+        return call_bootlog();
+    case SUPERCALL_PANIC:
+        return call_panic();
+    default:
+        break;
+    }
+
+    switch (cmd) {
+    case SUPERCALL_REHOOK_SYSCALL:
+        return arg1 ? rehook_init() : rehook_exit();
+    case SUPERCALL_REHOOK_STATUS:
+        return rehook_status();
+    default:
+        break;
+    }
+
+    switch (cmd) {
+    case SUPERCALL_KPM_LOAD:
+        return call_kpm_load((const char *__user)arg1, (const char *__user)arg2, (void *__user)arg3);
+    case SUPERCALL_KPM_UNLOAD:
+        return call_kpm_unload((const char *__user)arg1, (void *__user)arg2);
+    case SUPERCALL_KPM_CONTROL:
+        return call_kpm_control((const char *__user)arg1, (const char *__user)arg2, (char *__user)arg3, (int)arg4);
+    case SUPERCALL_KPM_NUMS:
+        return call_kpm_nums();
+    case SUPERCALL_KPM_LIST:
+        return call_kpm_list((char *__user)arg1, (int)arg2);
+    case SUPERCALL_KPM_INFO:
+        return call_kpm_info((const char *__user)arg1, (char *__user)arg2, (int)arg3);
+    default:
+        break;
+    }
+
+    return -ENOSYS;
+}
+
+static void before(hook_fargs6_t *args, void *udata)
+{
+    /* root only: no superkey, unprivileged callers never reach the dispatcher */
+    if (current_uid() != 0u) return;
+
+    long ver_xx_cmd = (long)syscall_argn(args, 1);
+    long cmd = ver_xx_cmd & 0xFFFF;
+    if (cmd < SUPERCALL_HELLO || cmd > SUPERCALL_MAX) return;
+
+    long a1 = (long)syscall_argn(args, 2);
+    long a2 = (long)syscall_argn(args, 3);
+    long a3 = (long)syscall_argn(args, 4);
+    long a4 = (long)syscall_argn(args, 5);
+
+    args->skip_origin = 1;
+    args->ret = supercall(cmd, a1, a2, a3, a4);
+}
+
+int supercall_install()
+{
+    int rc = 0;
+
+    /* Route syscall 45 through the gated global dispatcher whenever it can
+     * skip the original syscall; otherwise fall back to a plain syscall hook. */
+    hook_err_t err = syscall_hook_dispatch_can_skip()
+                         ? hook_syscalln_gated(__NR_supercall, 6, before, 0, 0)
+                         : hook_syscalln(__NR_supercall, 6, before, 0, 0);
+    if (err) {
+        log_boot("install supercall hook error: %d\n", err);
+        rc = err;
+        goto out;
+    }
+out:
+    return rc;
+}
