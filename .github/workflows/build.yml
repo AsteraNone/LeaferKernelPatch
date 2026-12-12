@@ -53,3 +53,18 @@ jobs:
         with:
           name: Leafer KernelPatch ${{ github.ref_name }}
           files: dist/*
+
+      # Tell Leafer KP Standalone to pick up this release right away (optional: needs the MODULE_DISPATCH_TOKEN secret,
+      # otherwise the module repository notices the release within 6 hours on its own)
+      - name: Notify Leafer KP Standalone
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          MODULE_DISPATCH_TOKEN: ${{ secrets.MODULE_DISPATCH_TOKEN }}
+          MODULE_REPO: ${{ github.repository_owner }}/LeaferKP-Standalone
+        run: |
+          if [ -z "$MODULE_DISPATCH_TOKEN" ]; then echo "MODULE_DISPATCH_TOKEN is not set, skipping."; exit 0; fi
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $MODULE_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$MODULE_REPO/dispatches" \
+            -d '{"event_type":"leafer-kp-release"}'
