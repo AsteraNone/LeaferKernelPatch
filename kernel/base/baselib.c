@@ -249,7 +249,7 @@ char *lib_strncat(char *dst, const char *src, size_t n)
         *q++ = ch = *p++;
         if (!ch) return dst;
     }
-    // *q = '\0';
+    *q = '\0'; // strncat always NUL-terminates (Leafer: was commented out upstream; function currently has no callers)
     return dst;
 }
 

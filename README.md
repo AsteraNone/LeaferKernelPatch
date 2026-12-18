@@ -87,7 +87,9 @@ See [`NOTICE`](./NOTICE) for details.
 
 ## License
 
-Leafer KernelPatch is a derivative work of GPL-licensed software and is therefore licensed under the
-**GNU General Public License v2** ([`LICENSE`](./LICENSE)); source files keep their `SPDX-License-Identifier: GPL-2.0-or-later`
-headers and original copyright notices. Bundled third-party code under `tools/lib/` keeps its own license.
+Leafer KernelPatch as a whole is distributed under the **GNU General Public License, version 2** ([`LICENSE`](./LICENSE)).
+Individual source files keep the `SPDX-License-Identifier` of their origin — mostly `GPL-2.0-or-later` (KernelPatch,
+KPatch-Next), some `GPL-2.0` / `GPL-2.0-only` / `GPL-2.0 WITH Linux-syscall-note` (Linux-derived parts). "Or later" files may
+be used under GPL-2.0 (what this project does) or any later version on their own; the combined work is GPL-2.0.
+Original copyright notices and headers are preserved. Bundled third-party code under `tools/lib/` keeps its own license.
 The Leafer name and logos are **not** covered by the GPL — see [`BRANDING.md`](./BRANDING.md).

@@ -27,6 +27,7 @@ Leafer KernelPatch             (this repo: branding + build automation only)
 | Banner | `banner` | New "LeaferKP" ASCII art (`KERNEL_PATCH_BANNER`) |
 | CLI text | `user/main.c`, `user/kpm.c`, `tools/kptools.c` | Help/usage text only |
 | Boot log | `kernel/base/start.c`, `kernel/patch/patch.c` | `"KernelPatch …"` → `"Leafer KernelPatch …"` in log text |
+| Bug fix (only exception) | `kernel/base/baselib.c` | `lib_strncat` now NUL-terminates when `n` is exhausted (one line; the function has no callers, so no behaviour change). Worth sending upstream. |
 | Docs | `README.md`, `NOTICE`, `BRANDING.md`, `CHANGELOG.md`, `doc/README.md`, `doxyfile`, `docs/` | Branding, attribution |
 | Automation | `.github/`, `scripts/{apply,check}-branding.sh`, `scripts/set-owner.sh`, `.gitignore` | CI + helpers |
 | Assets | `assets/brand/` | Logos |

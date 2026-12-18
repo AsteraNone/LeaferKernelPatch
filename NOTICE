@@ -6,7 +6,8 @@ This project is a fork and derivative work. It contains, and is based on, the fo
 1. KernelPatch
    Copyright (C) 2023 bmax121. All Rights Reserved.
    https://github.com/bmax121/KernelPatch
-   License: GNU General Public License v2 (SPDX: GPL-2.0-or-later as stated in the individual source files)
+   License: GNU General Public License v2; individual files carry GPL-2.0-or-later (most), GPL-2.0 / GPL-2.0-only or
+   GPL-2.0 WITH Linux-syscall-note SPDX identifiers. The combined work is distributed under GPL-2.0.
 
 2. KPatch-Next (KernelPatch 0.14 port)
    Copyright (C) KernelSU-Next / rifsxd and contributors
@@ -21,6 +22,6 @@ This project is a fork and derivative work. It contains, and is based on, the fo
 
 Modifications by Leafer contributors (2026) are limited to branding (project name, banner, CLI help text,
 boot-log prefixes, documentation, build/release automation) and are released under the same license as the
-file they modify (GPL-2.0-or-later). All original copyright notices and license headers are preserved.
+file they modify (see its SPDX header). All original copyright notices and license headers are preserved.
 
 "Leafer", the Leafer logos and the Leafer wordmark are NOT licensed under the GPL; see BRANDING.md.

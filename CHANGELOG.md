@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix: `lib_strncat` (`kernel/base/baselib.c`) did not NUL-terminate the result when `n` was exhausted (the line was commented out upstream). The function has no callers; listed in `docs/UPSTREAM.md` as the only behavioural exception.
+
+- Docs: license position clarified (project as a whole GPL-2.0; per-file SPDX identifiers listed in `NOTICE`).
+
 - CI: after publishing a release the workflow can notify Leafer KP Standalone (`repository_dispatch`, optional secret `MODULE_DISPATCH_TOKEN`), which then publishes a matching module release automatically.
 - Added `.gitattributes` (stable line endings, images/KPMs always binary).
 
