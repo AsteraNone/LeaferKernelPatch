@@ -324,7 +324,8 @@ int main(int argc, char *argv[])
             config->set_event = optarg;
             break;
         case 'N':
-            config->name = optarg;
+            // the new name of the item; `name` shares storage with `path`, so writing it there replaced the -M path
+            config->set_name = optarg;
             break;
         case 'A':
             config->set_args = optarg;

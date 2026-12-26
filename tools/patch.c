@@ -446,7 +446,9 @@ int print_image_patch_info(patched_kimg_t *pimg)
             fprintf(stdout, "event=%s\n", item->event);
             fprintf(stdout, "priority=%d\n", item->priority);
             fprintf(stdout, "args_size=0x%x\n", item->args_size);
-            fprintf(stdout, "args=%s\n", item->args_size > 0 ? (char *)item + sizeof(*item) : "");
+            // args written by older versions may lack the terminating NUL: never print past args_size
+            fprintf(stdout, "args=%.*s\n", (int)item->args_size,
+                    item->args_size > 0 ? (char *)item + sizeof(*item) : "");
             fprintf(stdout, "con_size=0x%x\n", item->con_size);
             fprintf(stdout, "flags=0x%x\n", item->flags);
 
@@ -507,6 +509,9 @@ int hex_patch(char *img, size_t imglen,
 
     unsigned char pattern[32];
     unsigned char replace[32];
+
+    // both must fit the buffers, and the replacement must not reach past the match
+    if (!patternlen || patternlen > sizeof(pattern) || replacelen > patternlen) return -1;
 
     hexstr_to_bytes(pattern_hex, patternlen, pattern);
     hexstr_to_bytes(replace_hex, replacelen, replace);
@@ -637,7 +642,7 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
         {
             tools_logi("kernel have patched or not found\n");
         }else{
-            tools_logi("disabled PI_MAP for kernel version > 6.12.23\n");
+            tools_logi("disabled PI_MAP for kernel version > 6.7.0\n");
         }
 
 
@@ -683,7 +688,7 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
             tools_loge_exit("extra event too long: %s\n", config->set_event);
         }
         if (config->set_name && strnlen(config->set_name, EXTRA_NAME_LEN) >= EXTRA_NAME_LEN) {
-            tools_loge_exit("extra name too long: %s\n", config->set_event);
+            tools_loge_exit("extra name too long: %s\n", config->set_name);
         }
 
         patch_extra_item_t *item = NULL;
@@ -705,6 +710,9 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
                     kpm_info_t kpm_info = { 0 };
                     int rc = get_kpm_info(data, len, &kpm_info);
                     if (rc) tools_loge_exit("can get infomation of kpm, path: %s\n", path);
+                    if (!kpm_info.name) tools_loge_exit("kpm has no name, path: %s\n", path);
+                    if (strnlen(kpm_info.name, EXTRA_NAME_LEN) >= EXTRA_NAME_LEN)
+                        tools_loge_exit("kpm name too long (give a shorter one with -N): %s\n", kpm_info.name);
                     strcpy(item->name, kpm_info.name);
                 } else {
                     char *rsp = strrchr(path, '/');
@@ -714,8 +722,8 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
         } else {
             const char *name = config->name;
             for (int j = 0; j < pimg.embed_item_num; j++) {
+                if (strcmp(name, pimg.embed_item[j]->name)) continue;
                 item = pimg.embed_item[j];
-                if (strcmp(name, item->name)) continue;
                 if (is_be() ^ kinfo->is_be) {
                     item->type = i32swp(item->type);
                     item->priority = i32swp(item->priority);
@@ -725,18 +733,26 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
                 }
                 sanitize_legacy_extra_item(item);
                 if (!config->set_args && item->args_size > 0) {
-                    config->set_args = (char *)item + sizeof(*item);
+                    // copy at most args_size bytes: older versions did not always store a NUL
+                    char *kept_args = (char *)calloc(1, (size_t)item->args_size + 1);
+                    memcpy(kept_args, (char *)item + sizeof(*item), item->args_size);
+                    config->set_args = kept_args;
                 }
                 config->extra_type = item->type;
                 config->data = (char *)item + sizeof(*item) + item->args_size;
                 break;
             }
         }
-        if (!item) tools_loge_exit("empty extra item\n");
+        if (!item) {
+            if (!config->is_path) tools_loge_exit("no embedded extra item named: %s\n", config->name);
+            tools_loge_exit("empty extra item\n");
+        }
         strcpy(item->magic, EXTRA_HDR_MAGIC);
         config->item = item;
         item->type = config->extra_type;
-        if (config->set_args) item->args_size = align_ceil(strlen(config->set_args), EXTRA_ALIGN);
+        // the kernel reads the args as a C string, so the NUL must fit inside args_size
+        if (config->set_args)
+            item->args_size = *config->set_args ? align_ceil(strlen(config->set_args) + 1, EXTRA_ALIGN) : 0;
         if (config->set_name) strcpy(item->name, config->set_name);
         if (config->set_event) strcpy(item->event, config->set_event);
         if (config->priority) item->priority = config->priority;
@@ -940,7 +956,12 @@ int patch_update_img_buf(const char *kimg, int kimg_len, const char *kpimg_path,
         }
 
         extra_append(out_kernel_file.kimg, (void *)item, sizeof(*item), &current_offset);
-        if (args_len > 0) extra_append(out_kernel_file.kimg, (void *)config->set_args, args_len, &current_offset);
+        if (args_len > 0) {
+            char *args_buf = (char *)calloc(1, args_len); // zero padded, never reads past the string
+            strncpy(args_buf, config->set_args, args_len - 1);
+            extra_append(out_kernel_file.kimg, (void *)args_buf, args_len, &current_offset);
+            free(args_buf);
+        }
         extra_append(out_kernel_file.kimg, (void *)config->data, con_len, &current_offset);
     }
 

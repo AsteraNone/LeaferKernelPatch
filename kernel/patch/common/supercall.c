@@ -183,7 +183,7 @@ static long call_kstorage_write(int gid, long did, void *data, int offset, int d
 
 static long call_list_kstorage_ids(int gid, long *ids, int ids_len)
 {
-    return list_kstorage_ids(gid, ids, ids_len, false);
+    return list_kstorage_ids(gid, ids, ids_len, true); // ids is a user-space pointer
 }
 
 static long call_kstorage_remove(int gid, long did)

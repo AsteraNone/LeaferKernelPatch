@@ -7,13 +7,13 @@ bmax121/KernelPatch            (original, "official" KernelPatch)
         │
 KernelSU-Next/KPatch-Next      (rifsxd & contributors — 0.14 port, root-only supercall, rehook, …)
         │
-Leafer KernelPatch             (this repo: branding + build automation only)
+Leafer KernelPatch             (this repo: branding, build automation, a few bug fixes)
 ```
 
 ## Policy
 
-1. **Leafer does not diverge in behaviour on its own.** Code changes come from upstream; Leafer only owns branding.
-   That keeps merges small and conflicts predictable.
+1. **Features and behaviour come from upstream.** Leafer owns the branding, plus the bug fixes listed below; each is kept
+   small so that merges stay easy, and should be sent upstream.
 2. **KPatch-Next is the primary upstream** (it is the line that already contains the 0.14 port). Changes that exist only in
    bmax121/KernelPatch are cherry-picked on demand.
 3. **Never rebrand protocol-level identifiers.** They are shared with APatch, existing KPMs and userspace tools:
@@ -27,12 +27,28 @@ Leafer KernelPatch             (this repo: branding + build automation only)
 | Banner | `banner` | New "LeaferKP" ASCII art (`KERNEL_PATCH_BANNER`) |
 | CLI text | `user/main.c`, `user/kpm.c`, `tools/kptools.c` | Help/usage text only |
 | Boot log | `kernel/base/start.c`, `kernel/patch/patch.c` | `"KernelPatch …"` → `"Leafer KernelPatch …"` in log text |
-| Bug fix (only exception) | `kernel/base/baselib.c` | `lib_strncat` now NUL-terminates when `n` is exhausted (one line; the function has no callers, so no behaviour change). Worth sending upstream. |
 | Docs | `README.md`, `NOTICE`, `BRANDING.md`, `CHANGELOG.md`, `doc/README.md`, `doxyfile`, `docs/` | Branding, attribution |
 | Automation | `.github/`, `scripts/{apply,check}-branding.sh`, `scripts/set-owner.sh`, `.gitignore` | CI + helpers |
 | Assets | `assets/brand/` | Logos |
 
-Everything else is byte-identical to upstream (apart from the removal of prebuilt binaries from the tree).
+Everything else is byte-identical to upstream (apart from the removal of prebuilt binaries from the tree and the fixes
+below).
+
+## Bug fixes on top of upstream
+
+When a merge conflicts in one of these places, keep the fix unless upstream has solved the same problem.
+
+| Files | Fix |
+| --- | --- |
+| `kernel/patch/common/kstorage.c`, `kpextension.c`, `supercall.c` | Lookup under the writer lock, offset/length checks, `-ENOENT` from remove, user-space copy for "list ids" |
+| `kernel/patch/patch.c` | `print_bootlog` bounds |
+| `kernel/base/baselib.c` | `lib_strncat`, `lib_memrchr`, `lib_strrchr` |
+| `tools/kpm.c`, `tools/patch.c` | KPM file validation, embedded name length, `hex_patch` bounds, two log messages |
+| `tools/bootimg.c` | Boot image checksum reads stay inside their buffers |
+| `tools/kptools.c`, `tools/patch.c` | `-N` sets the name (it replaced the `-M` path); embedded KPM args always keep their NUL |
+| `tools/patch.c` | `-E` with an unknown name is an error (it crashed) |
+
+`CHANGELOG.md` (0.14.1, 0.14.2) describes each one.
 
 ## Merging an upstream change
 

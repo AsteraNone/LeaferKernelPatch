@@ -20,15 +20,17 @@ void print_bootlog()
     int off = 0;
     char c;
     for (int i = 0; (c = log[i]); i++) {
-        if (c == '\n') {
-            buf[off++] = c;
+        buf[off++] = c;
+        // print at each newline, and split a line that would not fit into buf
+        if (c == '\n' || off == (int)sizeof(buf) - 1) {
             buf[off] = '\0';
-
             printk("KP %s", buf);
             off = 0;
-        } else {
-            buf[off++] = log[i];
         }
+    }
+    if (off) { // last line without a newline
+        buf[off] = '\0';
+        printk("KP %s\n", buf);
     }
 }
 

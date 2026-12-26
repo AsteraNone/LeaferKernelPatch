@@ -52,6 +52,7 @@ int set_ap_mod_exclude(uid_t uid, int exclude)
         rc = write_kstorage(exclude_kstorage_gid, uid, &exclude, 0, sizeof(exclude), false);
     } else {
         rc = remove_kstorage(exclude_kstorage_gid, uid);
+        if (rc == -ENOENT) rc = 0; // was not excluded: nothing to do
     }
     return rc;
 }

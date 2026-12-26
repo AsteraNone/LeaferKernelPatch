@@ -970,6 +970,24 @@ static int write_zero_bytes(FILE *fp, long count)
     return 0;
 }
 
+// Checksum input taken from the data behind the kernel. Trailing zero bytes were trimmed
+// from buf, so whatever lies past buf_len is zero and must be hashed as zero, not read.
+#define DEFINE_HASH_REST(name, ctx_t, update)                                                          \
+    static void name(ctx_t *ctx, const uint8_t *buf, uint32_t buf_len, uint32_t off, uint32_t size) \
+    {                                                                                               \
+        static const uint8_t zeros[4096];                                                           \
+        uint32_t have = off < buf_len ? buf_len - off : 0;                                          \
+        if (have > size) have = size;                                                               \
+        if (have) update(ctx, (const BYTE *)buf + off, have);                                       \
+        for (uint32_t left = size - have; left;) {                                                  \
+            uint32_t n = left < sizeof(zeros) ? left : (uint32_t)sizeof(zeros);                     \
+            update(ctx, (const BYTE *)zeros, n);                                                    \
+            left -= n;                                                                              \
+        }                                                                                           \
+    }
+DEFINE_HASH_REST(sha256_update_rest, SHA256_CTX, sha256_update)
+DEFINE_HASH_REST(sha1_update_rest, SHA1_CTX, sha1_update)
+
 int repack_bootimg_mem(const char *orig_boot_path,
                        const uint8_t *new_kernel, uint32_t new_kernel_size,
                        const char *out_boot_path) {
@@ -1270,12 +1288,13 @@ int repack_bootimg_mem(const char *orig_boot_path,
         if (use_sha256){
             SHA256_CTX ctx;
             sha256_init(&ctx);
-            sha256_update(&ctx, (const BYTE *)final_k_buf, hdr.kernel_size);
+            sha256_update(&ctx, (const BYTE *)final_k_buf, final_k_size);
+            if (extracted_dtb) sha256_update(&ctx, (const BYTE *)extracted_dtb, dtb_size);
             sha256_update(&ctx, (const BYTE *)&hdr.kernel_size, 4);
-            sha256_update(&ctx, (const BYTE *)rest_buf, fmt_size);
+            sha256_update_rest(&ctx, rest_buf, rest_data_size, 0, fmt_size);
             sha256_update(&ctx, (const BYTE *)&fmt_size, sizeof(fmt_size));
 
-            sha256_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.second_size);
+            sha256_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.second_size);
             sha256_update(&ctx, (const BYTE *)&hdr.second_size, 4);
             tools_logi("second_size=%d\n",hdr.second_size);
             if (hdr.second_size > 0){
@@ -1284,19 +1303,19 @@ int repack_bootimg_mem(const char *orig_boot_path,
             //to do extra data
             if (extracted_size) {
                 tools_logi("extracted_size=%d\n",extracted_size);
-                sha256_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, page_size);
+                sha256_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, extracted_size);
                 sha256_update(&ctx, (const BYTE *)&extracted_size, 4);
                 checksum_aligned += ALIGN(extracted_size , page_size);
             }
             if (header_ver == 1 || header_ver == 2){
                 tools_logi("recovery_dtbo_size=%d\n",hdr.recovery_dtbo_size);
-                sha256_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.recovery_dtbo_size);
+                sha256_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.recovery_dtbo_size);
                 sha256_update(&ctx, (const BYTE *)&hdr.recovery_dtbo_size, 4);
                 checksum_aligned += ALIGN(hdr.recovery_dtbo_size , page_size);
             }
             if (header_ver == 2){
                 tools_logi("dtb_size=%d\n",hdr.dtb_size);
-                sha256_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.dtb_size);
+                sha256_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.dtb_size);
                 sha256_update(&ctx, (const BYTE *)&hdr.dtb_size, 4);
             }
 
@@ -1305,13 +1324,14 @@ int repack_bootimg_mem(const char *orig_boot_path,
         }else{
             SHA1_CTX ctx;
             sha1_init(&ctx);
-            sha1_update(&ctx, (const BYTE *)final_k_buf, hdr.kernel_size);
+            sha1_update(&ctx, (const BYTE *)final_k_buf, final_k_size);
+            if (extracted_dtb) sha1_update(&ctx, (const BYTE *)extracted_dtb, dtb_size);
             sha1_update(&ctx, (const BYTE *)&hdr.kernel_size, 4);
-            sha1_update(&ctx, (const BYTE *)rest_buf, fmt_size);
+            sha1_update_rest(&ctx, rest_buf, rest_data_size, 0, fmt_size);
             sha1_update(&ctx, (const BYTE *)&fmt_size, sizeof(fmt_size));
 
 
-            sha1_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.second_size);
+            sha1_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.second_size);
             sha1_update(&ctx, (const BYTE *)&hdr.second_size, 4);
             if (hdr.second_size > 0){
                 checksum_aligned += ALIGN(hdr.second_size , page_size);
@@ -1320,21 +1340,21 @@ int repack_bootimg_mem(const char *orig_boot_path,
             //to do extra data
             if (extracted_size) {
                 tools_logi("extracted_size=%d,offset=%d\n",extracted_size, checksum_aligned+rest_data_offset);
-                sha1_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, page_size);
+                sha1_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, extracted_size);
                 sha1_update(&ctx, (const BYTE *)&extracted_size, 4);
                 checksum_aligned += ALIGN(extracted_size , page_size);
             }
 
             if (header_ver == 1 || header_ver == 2){
                 tools_logi("recovery_dtbo_size=%d,offset=%d\n",hdr.recovery_dtbo_size, checksum_aligned+rest_data_offset);
-                sha1_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.recovery_dtbo_size);
+                sha1_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.recovery_dtbo_size);
                 sha1_update(&ctx, (const BYTE *)&hdr.recovery_dtbo_size, 4);
                 checksum_aligned += ALIGN(hdr.recovery_dtbo_size , page_size);
             }
 
             if (header_ver == 2){
                 tools_logi("dtb_size=%d,dtb_addr=%lu\n",hdr.dtb_size,hdr.dtb_addr);
-                sha1_update(&ctx, (const BYTE *)rest_buf + checksum_aligned, hdr.dtb_size);
+                sha1_update_rest(&ctx, rest_buf, rest_data_size, checksum_aligned, hdr.dtb_size);
                 sha1_update(&ctx, (const BYTE *)&hdr.dtb_size, 4);
             }
 

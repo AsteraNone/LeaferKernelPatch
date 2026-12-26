@@ -35,8 +35,9 @@ r kernel/patch/patch.c 'Start KernelPatch for Kernel panic' 'Start Leafer Kernel
 r kernel/patch/patch.c 'End KernelPatch for Kernel panic' 'End Leafer KernelPatch for Kernel panic'
 r doxyfile 'PROJECT_NAME = "KernelPatch Document"' 'PROJECT_NAME = "Leafer KernelPatch Document"'
 
-# banner (generated once with: pyfiglet "LeaferKP"); restore from git if upstream overwrote it
+# banner (generated once with: pyfiglet "LeaferKP"). assets/brand/banner is the master copy: after a
+# committed merge HEAD already holds upstream's banner, so restoring from git would bring the wrong one back.
 if ! grep -q '__| |/ /' banner 2>/dev/null; then
-  git checkout "${BRANDING_REF:-HEAD}" -- banner 2>/dev/null || echo "NOTE: restore 'banner' manually from the Leafer branch"
+  cp assets/brand/banner banner
 fi
 echo "branding applied; now run scripts/check-branding.sh"

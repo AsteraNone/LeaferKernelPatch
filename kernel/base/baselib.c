@@ -75,11 +75,10 @@ void *lib_memmove(void *dst, const void *src, size_t n)
 
 void *lib_memrchr(const void *s, int c, size_t n)
 {
-    const unsigned char *sp = (const unsigned char *)s + n - 1;
+    const unsigned char *sp = (const unsigned char *)s + n;
 
     while (n--) {
-        if (*sp == (unsigned char)c) return (void *)sp;
-        sp--;
+        if (*--sp == (unsigned char)c) return (void *)sp;
     }
 
     return 0;
@@ -314,10 +313,9 @@ char *lib_strpbrk(const char *s1, const char *s2)
 char *lib_strrchr(const char *s, int c)
 {
     const char *found = 0;
-    while (*s) {
+    do { // the terminating NUL is part of the string: lib_strrchr(s, '\0') must find it
         if (*s == (char)c) found = s;
-        s++;
-    }
+    } while (*s++);
     return (char *)found;
 }
 

@@ -91,14 +91,14 @@ int write_kstorage(int gid, long did, void *data, int offset, int len, bool data
 {
     int rc = -ENOENT;
     if (gid < 0 || gid >= KSTRORAGE_MAX_GROUP_NUM) return rc;
+    if (offset < 0 || len < 0) return -EINVAL;
 
     struct hlist_head *bucket = kstorage_bucket(gid, did);
     spinlock_t *lock = &kstorage_glocks[gid];
     struct kstorage *pos = 0, *old = 0;
 
-    // Do the potentially-sleeping allocation/copy before entering the RCU
-    // read-side critical section below, since vmalloc()/memdup_user() may
-    // sleep and must never be called with rcu_read_lock() held.
+    // Do the potentially-sleeping allocation/copy before taking the spinlock
+    // below, since vmalloc()/memdup_user() may sleep.
     struct kstorage *new = (struct kstorage *)vmalloc(sizeof(struct kstorage) + len);
     if (!new) {
         return -ENOMEM;
@@ -119,8 +119,9 @@ int write_kstorage(int gid, long did, void *data, int offset, int len, bool data
     }
     new->dlen = len;
 
-    rcu_read_lock();
-
+    // Look up under the writer lock: otherwise two writers of the same id can both
+    // add it, or both replace (and then free) the same old entry.
+    unsigned long flags = kp_private_spin_lock(lock);
     hlist_for_each_entry_rcu(pos, bucket, hnode)
     {
         if (pos->did == did) {
@@ -128,8 +129,6 @@ int write_kstorage(int gid, long did, void *data, int offset, int len, bool data
             break;
         }
     }
-
-    unsigned long flags = kp_private_spin_lock(lock);
     if (old) { // update
         hlist_replace_rcu(&old->hnode, &new->hnode);
     } else { // add new one
@@ -137,8 +136,6 @@ int write_kstorage(int gid, long did, void *data, int offset, int len, bool data
         group_sizes[gid]++;
     }
     kp_private_spin_unlock(lock, flags);
-
-    rcu_read_unlock();
 
     if (old) {
         bool async = true;
@@ -200,6 +197,8 @@ KP_EXPORT_SYMBOL(on_each_kstorage_elem);
 int read_kstorage(int gid, long did, void *data, int offset, int len, bool data_is_user)
 {
     int rc = 0;
+    if (offset < 0 || len < 0) return -EINVAL;
+
     rcu_read_lock();
 
     const struct kstorage *pos = get_kstorage(gid, did);
@@ -209,9 +208,16 @@ int read_kstorage(int gid, long did, void *data, int offset, int len, bool data_
         return PTR_ERR(pos);
     }
 
+    if (offset > pos->dlen) {
+        rcu_read_unlock();
+        return -EINVAL;
+    }
+
     int min_len = pos->dlen - offset > len ? len : pos->dlen - offset;
 
-    if (data_is_user) {
+    if (!min_len) {
+        // nothing to copy
+    } else if (data_is_user) {
         int cplen = compat_copy_to_user(data, pos->data + offset, min_len);
         if (cplen <= 0) {
             logkfe("compat_copy_to_user error: %d", cplen);
@@ -235,6 +241,16 @@ int list_kstorage_ids(int gid, long *ids, int idslen, bool data_is_user)
 
     struct kstorage *pos = 0;
 
+    // A user buffer is filled from a kernel copy after rcu_read_unlock(): copying
+    // to user space can fault and sleep.
+    long *kids = 0;
+    if (data_is_user) {
+        if (idslen > group_sizes[gid]) idslen = group_sizes[gid];
+        if (idslen <= 0) return 0;
+        kids = (long *)vmalloc(idslen * sizeof(long));
+        if (!kids) return -ENOMEM;
+    }
+
     rcu_read_lock();
 
     for (int b = 0; b < KSTORAGE_NBUCKETS; b++) {
@@ -243,12 +259,7 @@ int list_kstorage_ids(int gid, long *ids, int idslen, bool data_is_user)
             if (cnt >= idslen) goto out;
 
             if (data_is_user) {
-                int cplen = compat_copy_to_user(ids + cnt, &pos->did, sizeof(pos->did));
-                if (cplen <= 0) {
-                    logkfe("compat_copy_to_user error: %d", cplen);
-                    rc = cplen;
-                    goto out;
-                }
+                kids[cnt] = pos->did;
             } else {
                 memcpy(ids + cnt, &pos->did, sizeof(pos->did));
             }
@@ -258,6 +269,18 @@ int list_kstorage_ids(int gid, long *ids, int idslen, bool data_is_user)
 
 out:
     rcu_read_unlock();
+
+    if (data_is_user) {
+        for (int i = 0; i < cnt; i++) {
+            int cplen = compat_copy_to_user(ids + i, kids + i, sizeof(long));
+            if (cplen <= 0) {
+                logkfe("compat_copy_to_user error: %d", cplen);
+                rc = cplen ? cplen : -EFAULT;
+                break;
+            }
+        }
+        kvfree(kids);
+    }
 
     return rc ? rc : cnt;
 }
@@ -278,9 +301,8 @@ int remove_kstorage(int gid, long did)
     {
         if (pos->did == did) {
             hlist_del_rcu(&pos->hnode);
-            kp_private_spin_unlock(lock, flags);
-
             group_sizes[gid]--;
+            kp_private_spin_unlock(lock, flags);
 
             bool async = true;
             if (async) {
@@ -296,7 +318,7 @@ int remove_kstorage(int gid, long did)
 
     kp_private_spin_unlock(lock, flags);
 
-    return 0;
+    return rc; // -ENOENT: no such entry
 }
 KP_EXPORT_SYMBOL(remove_kstorage);
 
