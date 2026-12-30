@@ -11,8 +11,8 @@ Logo files live in [`assets/brand/`](./assets/brand/) (`svg/` uses `currentColor
 | --- | --- |
 | `leafer-kernelpatch-{white,black}.png` / `.svg` | Full logo + "KernelPatch" |
 | `leafer-kp-standalone-{white,black}.png` / `.svg` | Full logo + "KP Standalone" |
-| `leafer-kp-*`, `leafer-sa-*` | Compact marks with the `KP` / `SA` label |
-| `leafer-mark-*`, `leafer-wordmark-*` | Symbol only / "LEAFER" wordmark only |
+| `leafer-mark-*`, `leafer-wordmark-*` | Symbol only / "Leafer" with the symbol |
+| `leafer-kp-*`, `leafer-sa-*` | Same as the symbol (kept so older links keep working) |
 
 ## Terms
 
